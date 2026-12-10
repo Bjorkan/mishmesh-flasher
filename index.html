@@ -100,7 +100,7 @@
           <div v-if="notice" v-html="notice"></div>
           <nav class="version">
             <div class="field label suffix border small">
-              <select v-model="selected.version">
+              <select v-model="selected.version" :disabled="busy">
                 <template v-for="(version, versionName) in selected.firmware.version">
                   <option v-if="version.files.length > 0">{{ versionName }}</option>
                 </template>
@@ -144,9 +144,9 @@
           </nav>
         </template>
         <article v-if="!currentVersion?.customFile">
-          <p>Use the exact device variant. Back up your identity and settings before updating. For manual DFU, double-tap reset.</p>
+          <p>Use the exact device variant. Back up your identity and settings before updating. For manual DFU, double-tap reset and select the bootloader port. If you enter DFU using the button, select the newly enumerated port when flashing.</p>
           <p v-if="!config.proxyUrl">Automatic download may be blocked by GitHub CORS. Download the original ZIP, select it below, then Flash.</p>
-          <label>Local ZIP (optional, SHA-256 verified) <input type="file" accept=".zip" @change="selectLocalZip" :disabled="busy"></label>
+          <label>Local ZIP (optional, SHA-256 verified) <input type="file" accept=".zip" :key="selected.version" @change="selectLocalZip" :disabled="busy"></label>
           <p><a href="https://github.com/burakcan/MeshCore-mishmesh#install" target="_blank" rel="noopener">UF2 installation instructions</a> · <a href="https://flasher.meshcore.io/" target="_blank" rel="noopener">Upstream bootloader and recovery tools</a></p>
         </article>
         <p v-if="downloadError" role="alert">{{ downloadError }}</p>
@@ -217,7 +217,7 @@
           <nav class="top-nav">
             <i>bolt</i>
             <h5 class="small max logo-top">
-              <img :src="logoFile" v-if="!isIframe"> <span>web flasher</span>
+              <img :src="logoFile" alt="mishmesh" v-if="!isIframe"> <span>web flasher</span>
             </h5>
             <button class="transparent" title="Custom Firmware">
               <i>unknown_document</i>

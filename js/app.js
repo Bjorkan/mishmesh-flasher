@@ -162,6 +162,7 @@ export function createSetup(config) {
     };
 
     window.addEventListener('popstate', () => {
+      if(busy.value){setLocation(currentPath.value,true);return;}
       if(serialCon.opened) closeSerialCon();
       flashing.active = false;
       flashing.log = '';
@@ -295,10 +296,11 @@ export function createSetup(config) {
       const file=pickFlashFile(currentVersion.value.files,{esp32:false,wipe:false});
       if(!file)return;
       if(file.file&&!confirm('Flash this unverified custom ZIP? Confirm the exact board and firmware first.'))return;
+      const chosenZip=localZip.value;
       busy.value=true; downloadError.value='';
       try{
         const port=await serialAPI.requestPort({});
-        const data=file.file??(localZip.value?await verifyFirmware(localZip.value,file):await fetchFirmware(config,file));
+        const data=file.file??(chosenZip?await verifyFirmware(chosenZip,file):await fetchFirmware(config,file));
         flashing.percent=0; flashing.error=''; flashing.active=true;
         const dfu=flashing.instance=new Dfu(port);
         await flashNrf52(dfu,data,p=>{flashing.percent=Math.min(p,99);});
