@@ -4,10 +4,10 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>MeshCore flasher</title>
-  <link href="/css/beer.css" rel="stylesheet">
-  <link href="/css/flasher.css" rel="stylesheet">
-  <script type="module" src="/flasher.js"></script>
+  <title>mishmesh Web Flasher</title>
+  <link href="./css/beer.css" rel="stylesheet">
+  <link href="./css/flasher.css" rel="stylesheet">
+  <script type="module" src="./flasher.js"></script>
 </head>
 
 <body class="dark">
@@ -111,7 +111,7 @@
             <div class="max pre" v-if="currentVersion?.notes">
               <b>Changelog:</b><br>
               <read-more max-height="300px">
-                <span v-html="formatChangeLog(currentVersion.notes)"></span>
+                <span v-text="formatChangeLog(currentVersion.notes)"></span>
               </read-more>
             </div>
           </nav>
@@ -131,7 +131,7 @@
         <template v-if="selected.device.type === 'nrf52'">
           <div class="small-space"></div>
           <nav class="small-margin wrap">
-            <button @click="dfuMode" :disabled="eraser.active || !flashing.supported">
+            <button @click="dfuMode" :disabled="busy || eraser.active || !flashing.supported">
               <i>{{ flashing.dfuComplete ? 'check' : 'code' }}</i>
               <span>{{ flashing.dfuComplete ? 'DFU mode active' : 'Enter DFU mode' }}</span>
               <div class="tooltip start max" v-if="flashing.supported">
@@ -140,28 +140,21 @@
               </div>
               <div class="tooltip start max" v-else>{{ WEB_SERIAL_UNSUPPORTED }}</div>
             </button>
-            <button @click="nrfErase" :disabled="!flashing.supported || eraser.active || eraser.percent > 0">
-              <i v-if="eraser.percent === 100">check</i>
-              <progress v-else-if="eraser.active" class="circle small"></progress>
-              <i v-else>delete_forever</i>
-
-              <span v-if="eraser.percent === 100">Flash Erased!</span>
-              <span v-else-if="eraser.percent > 0">Flashing erase firmware: {{ eraser.percent }}%</span>
-              <span v-else-if="eraser.active">Connecting...</span>
-              <span v-else>Erase Flash</span>
-
-              <div class="tooltip start max" v-if="flashing.supported">
-                Flash special firmware that will format your flash and erase all user data.<br>
-                Click <b>Enter DFU mode</b> before erasing, if you did not trigger the DFU mode manually
-              </div>
-              <div class="tooltip start max" v-else>{{ WEB_SERIAL_UNSUPPORTED }}</div>
-            </button>
+            
           </nav>
         </template>
+        <article v-if="!currentVersion?.customFile">
+          <p>Use the exact device variant. Back up your identity and settings before updating. For manual DFU, double-tap reset.</p>
+          <p v-if="!config.proxyUrl">Automatic download may be blocked by GitHub CORS. Download the original ZIP, select it below, then Flash.</p>
+          <label>Local ZIP (optional, SHA-256 verified) <input type="file" accept=".zip" @change="selectLocalZip" :disabled="busy"></label>
+          <p><a href="https://github.com/burakcan/MeshCore-mishmesh#install" target="_blank" rel="noopener">UF2 installation instructions</a> · <a href="https://flasher.meshcore.io/" target="_blank" rel="noopener">Upstream bootloader and recovery tools</a></p>
+        </article>
+        <p v-if="downloadError" role="alert">{{ downloadError }}</p>
+        <p v-if="busy">Preparing verified firmware…</p>
         <div class="medium-space"></div>
         <nav class="small-margin wrap">
         <template v-if="selected.device.type !== 'noflash'">
-          <button @click="flashDevice" :disabled="eraser.active || !flashing.supported">
+          <button @click="flashDevice" :disabled="busy || eraser.active || !flashing.supported">
             <i>bolt</i>
             <span>Flash!</span>
             <div class="tooltip right max" v-if="flashing.supported">
@@ -182,7 +175,7 @@
               <a data-ui="menu-selector" :href="file.href" download>{{ file.title }}</a>
             </li>
           </menu>
-          <div class="tooltip left max">Download a copy of the firmware files for use with other flashers</div>
+          <div class="tooltip left max">Download original firmware directly from GitHub</div>
         </button>
         </nav>
       </div>
@@ -194,7 +187,7 @@
             <span class="small strong">{{ selected.device.name }}</span>
           </nav>
           <nav class="no-margin">
-            <h6 class="small max">Choose role</h6>
+            <h6 class="small max">Choose connection type</h6>
           </nav>
         </header>
         <template v-for="(fwGroup, fwClass) in deviceFirmwareByClass">
@@ -224,35 +217,25 @@
           <nav class="top-nav">
             <i>bolt</i>
             <h5 class="small max logo-top">
-              <img :src="`/img/${logoFile}`" v-if="!isIframe"> <span>flasher</span>
+              <img :src="logoFile" v-if="!isIframe"> <span>web flasher</span>
             </h5>
             <button class="transparent" title="Custom Firmware">
               <i>unknown_document</i>
               <span class="hide-mobile">Custom Firmware</span>
-              <div class="tooltip bottom end max hide-mobile">Flash custom firmware file from your computer: <b>.bin</b> for esp32, OTA <b>.zip</b> for nRF52</div>
-              <input type="file" accept=".zip,.bin" @change="customFirmwareLoad">
+              <div class="tooltip bottom end max hide-mobile">Flash custom firmware file from your computer: DFU <b>.zip</b> for nRF52</div>
+              <input type="file" accept=".zip" @change="customFirmwareLoad">
             </button>
-            <button class="transparent" @click="openSerialGUI()" title="Repeater Setup">
-              <i>manufacturing</i>
-              <span class="hide-mobile">Repeater Setup</span>
-              <div class="tooltip bottom end max hide-mobile">Open GUI to configure Repeaters and Room servers via USB serial</div>
-            </button>
-            <button class="transparent" @click="openSerialCon()" title="USB Serial Console">
+            
+            <button class="transparent" @click="openSerialCon()" title="Raw USB Serial Console" :disabled="!flashing.supported">
               <i>terminal</i>
               <span class="hide-mobile">Console</span>
-              <div class="tooltip bottom end max hide-mobile">Open serial console to manage Routers and Room servers</div>
+              <div class="tooltip bottom end max hide-mobile">Raw USB serial console; companion protocol is binary</div>
             </button>
           </nav>
+          <p class="unofficial">Unofficial community project · <a href="https://github.com/burakcan/MeshCore-mishmesh/releases" target="_blank" rel="noopener">Official firmware releases</a></p>
           <nav class="no-margin">
             <h6 class="small max">Choose device</h6>
-            <button class="border round error" data-ui="#donatemenu" title="Show some love to the developer">
-              <i>volunteer_activism</i>
-              <span>Donate</span>
-              <menu class="left no-wrap" id="donatemenu" data-ui="#donatemenu">
-                <li><a data-ui="menu-selector" target="_blank" href="https://github.com/sponsors/recrof?frequency=one-time">Github Sponsor</a></li>
-                <li><a data-ui="menu-selector" target="_blank" href="https://revolut.me/recrof">Revolut</a></li>
-              </menu>
-            </button>
+            <a href="https://github.com/burakcan/MeshCore-mishmesh" target="_blank" rel="noopener">Firmware project</a>
           </nav>
         </header>
         <div class="field label prefix suffix border w-100 no-margin">
@@ -264,7 +247,7 @@
           <li v-for="device in devices">
             <button class="device-select transparent" @click="selected.device = device"
                     @mouseenter="hoveredDevice = device" @focus="hoveredDevice = device">
-              <img class="icon" :title="device.type" :src="`/img/${device.type}.svg`" v-if="device.type !== 'noflash'">
+              <img class="icon" :title="device.type" :src="`./img/${device.type}.svg`" v-if="device.type !== 'noflash'">
               <i v-else>developer_board</i>
               <span>{{ device.name }}</span>
               <div class="tooltip right max" v-if="device.tooltip && hoveredDevice === device" v-html="device.tooltip"></div>
@@ -279,9 +262,9 @@
               <strong style="font-size: small;">Custom Firmware</strong>
               <div class="tooltip right max">
                 Flash custom firmware file from your computer.
-                Flasher supports <b>.bin</b> files for esp32 devices and OTA <b>.zip</b> files for nRF52 devices.
+                Select an nRF52 application DFU <b>.zip</b> for the correct hardware.
               </div>
-              <input type="file" accept=".zip,.bin" @change="customFirmwareLoad">
+              <input type="file" accept=".zip" @change="customFirmwareLoad">
             </label>
           </li>
         </ul>
@@ -301,7 +284,7 @@
         <code>{{ serialCon.content }}</code>
         <div class="holder">
           <span>&gt;</span>
-          <input ref="consoleEditBox" class="console-input" type="text" v-model="serialCon.edit" @keydown.enter.prevent="sendCommand(serialCon.edit)" list="command-db">
+          <input ref="consoleEditBox" class="console-input" type="text" v-model="serialCon.edit" @keydown.enter.prevent="sendCommand(serialCon.edit)" >
         </div>
       </pre>
     </div>

@@ -1,6 +1,6 @@
 // Flashing backends: esptool.js for ESP32, adafruit-nrfutil style serial DFU for nRF52
-import { Dfu } from '/lib/dfu.js';
-import { ESPLoader, Transport, HardReset } from '/lib/esp32.js';
+import { Dfu } from '../lib/dfu.js';
+import { ESPLoader, Transport, HardReset } from '../lib/esp32.js';
 import { blobToBinaryString, delay } from './util.js';
 
 // ESP32 app partition; merged images (bootloader + partitions + app) start at 0

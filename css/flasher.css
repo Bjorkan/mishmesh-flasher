@@ -235,3 +235,9 @@ button {
   padding: 0.25rem 1rem;
   font-weight: bold;
 }
+
+/* mishmesh upstream palette */
+body.dark {--background:#0b111b;--on-background:#cbe9f4;--surface:#0b111b;--on-surface:#cbe9f4;--surface-container:#16283a;--surface-container-high:#274155;--primary:#cbe9f4;--on-primary:#0b111b;--primary-container:#274155;--on-primary-container:#cbe9f4;--outline:#6f93a6;background:#0b111b;color:#cbe9f4;}
+.flash-container{max-width:920px;margin:auto;padding:16px 16px 80px;}
+#app h5.logo-top img{height:30px;max-width:130px;object-fit:contain;vertical-align:middle;}
+.unofficial{color:#a1bdcc;font-size:.85rem;}

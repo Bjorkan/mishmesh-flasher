@@ -1,11 +1,12 @@
-import { reactive, ref, shallowRef, nextTick, watch, computed } from '/lib/vue.min.js';
-import { SerialConsole } from '/lib/console.js';
+import { reactive, ref, shallowRef, nextTick, watch, computed } from '../lib/vue.min.js';
+import { SerialConsole } from '../lib/console.js';
 import { commandReference } from './commands.js';
 import { firmwareClasses, hasVersions, roleValue, renderNotice, formatChangeLog, firmwareUrl } from './catalog.js';
 import { Dfu, downloadFirmware, esp32Address, flashEsp32, flashNrf52, isMergedImage, pickFlashFile, releaseFlasher } from './flash.js';
 import { CONSOLE_PATH, buildPath, parsePath, isSamePage } from './router.js';
 import { serialAPI, serialSupported } from './serial.js';
 import { isIframe, logoFile } from './site.js';
+import { fetchFirmware, verifyFirmware } from './firmware.js';
 
 const WEB_SERIAL_UNSUPPORTED = "Your browser doesn't support Web Serial API. Please use Chrome or Edge on Desktop";
 
@@ -16,6 +17,9 @@ export function createSetup(config) {
     const deviceFilterText = ref('');
     // device tooltips embed large SVG pictures, so only the hovered one is rendered
     const hoveredDevice = shallowRef(null);
+    const localZip = shallowRef(null);
+    const busy = ref(false);
+    const downloadError = ref('');
     const displayWelcomeBanner = ref(isIframe && !localStorage.getItem('welcomeBannerDismissed'));
 
     const snackbar = reactive({ text: '', class: '', icon: '' });
@@ -60,6 +64,7 @@ export function createSetup(config) {
 
     const fwValue = (firmware, key) => roleValue(config, firmware, key);
     const currentVersion = computed(() => selected.firmware?.version[selected.version] ?? null);
+    watch(currentVersion, () => { localZip.value=null; downloadError.value=''; });
     const notice = computed(() => selected.firmware ? renderNotice(config, selected.device, selected.firmware) : '');
 
     const devices = computed(() => {
@@ -113,6 +118,7 @@ export function createSetup(config) {
     };
 
     const stepBack = () => {
+      if(busy.value)return;
       if(selected.firmware) {
         // custom files have no role screen to go back to
         if(currentVersion.value?.customFile) selected.device = null;
@@ -141,16 +147,17 @@ export function createSetup(config) {
     });
 
     // keeps ?config= and ?iframe= across navigation
-    const setLocation = (path, replace) => history[replace ? 'replaceState' : 'pushState'](null, '', path + location.search);
+    const hashPath = () => location.hash.slice(1) || '/';
+    const setLocation = (path, replace) => history[replace ? 'replaceState' : 'pushState'](null, '', '#'+path);
 
     watch(currentPath, (path) => {
-      if(location.pathname === path) return;
-      setLocation(path, isSamePage(location.pathname, path));
+      if(hashPath() === path) return;
+      setLocation(path, isSamePage(hashPath(), path));
     });
 
     // restores the selection from the URL, then normalizes the URL in place (e.g. adds the default version)
     const applyLocation = () => {
-      applySelection(parsePath(config, location.pathname));
+      applySelection(parsePath(config, hashPath()));
       setLocation(currentPath.value, true);
     };
 
@@ -171,12 +178,14 @@ export function createSetup(config) {
     };
 
     const openSerialCon = async () => {
-      const serialConsole = serialCon.instance = new SerialConsole(await serialAPI.requestPort());
+      if(!serialSupported)return;
+      let port; try { port=await serialAPI.requestPort(); } catch { return; }
+      const serialConsole = serialCon.instance = new SerialConsole(port);
 
       serialCon.content =
         '-------------------------------------------------------------------------\n' +
-        'Welcome to MeshCore serial console.\n' +
-        'Click on the cursor to get all supported commands.\n' +
+        'Welcome to mishmesh raw serial console.\n' +
+        'USB companion traffic may be binary; repeater commands are not supported here.\n' +
         '-------------------------------------------------------------------------\n\n';
 
       serialConsole.onOutput = (text) => { serialCon.content += text };
@@ -215,12 +224,16 @@ export function createSetup(config) {
     // --- flashing ---
 
     const dfuMode = async () => {
-      await Dfu.forceDfuMode(await serialAPI.requestPort({}));
-      flashing.dfuComplete = true;
+      downloadError.value='';
+      if(busy.value)return;
+      busy.value=true;
+      try { await Dfu.forceDfuMode(await serialAPI.requestPort({})); flashing.dfuComplete=true; }
+      catch(e){downloadError.value=e.message;} finally{busy.value=false;}
     };
 
     const customFirmwareLoad = (ev) => {
       const file = ev.target.files[0];
+      if(!file || !/\.zip$/i.test(file.name))return;
       selected.device = {
         name: 'Custom device',
         type: file.name.endsWith('.bin') ? 'esp32' : 'nrf52',
@@ -276,45 +289,22 @@ export function createSetup(config) {
       }
     };
 
+    const selectLocalZip = ev => {localZip.value=ev.target.files[0]??null; downloadError.value='';};
     const flashDevice = async () => {
-      const esp32 = selected.device.type === 'esp32';
-      const file = pickFlashFile(currentVersion.value.files, { esp32, wipe: selected.wipe });
-      if(!file) {
-        alert('Cannot find configuration for flash file! please report this to Discord.');
-        return;
-      }
-
-      let data;
-      try {
-        data = file.file ?? await downloadFirmware(firmwareUrl(config, file));
-      }
-      catch(e) {
-        alert(e.message);
-        return;
-      }
-
-      const port = await serialAPI.requestPort({});
-      const onProgress = (percent) => { flashing.percent = percent };
-      flashing.active = true;
-
-      try {
-        if(esp32) {
-          await flashEsp32(port, data, {
-            address: esp32Address(file),
-            eraseAll: selected.wipe,
-            terminal: log,
-            onProgress,
-            onLoader: (loader) => { flashing.instance = loader },
-          });
-        }
-        else {
-          const dfu = flashing.instance = new Dfu(port);
-          await flashNrf52(dfu, data, onProgress);
-        }
-      }
-      catch(e) {
-        flashing.error = e.message;
-      }
+      if(busy.value||!serialSupported)return;
+      const file=pickFlashFile(currentVersion.value.files,{esp32:false,wipe:false});
+      if(!file)return;
+      if(file.file&&!confirm('Flash this unverified custom ZIP? Confirm the exact board and firmware first.'))return;
+      busy.value=true; downloadError.value='';
+      try{
+        const port=await serialAPI.requestPort({});
+        const data=file.file??(localZip.value?await verifyFirmware(localZip.value,file):await fetchFirmware(config,file));
+        flashing.percent=0; flashing.error=''; flashing.active=true;
+        const dfu=flashing.instance=new Dfu(port);
+        await flashNrf52(dfu,data,p=>{flashing.percent=Math.min(p,99);});
+        flashing.percent=100;
+      }catch(e){if(flashing.active)flashing.error=e.message;else downloadError.value=e.message;}
+      finally{busy.value=false;}
     };
 
     return {
@@ -329,7 +319,7 @@ export function createSetup(config) {
       currentVersion, notice, downloads, fwValue, formatChangeLog,
       selectFirmware, stepBack, retry, close,
       consoleEditBox, consoleWindow, consoleMouseUp, openSerialCon, closeSerialCon, sendCommand, openSerialGUI,
-      dfuMode, nrfErase, flashDevice, customFirmwareLoad,
+      dfuMode, nrfErase, flashDevice, customFirmwareLoad, localZip, selectLocalZip, busy, downloadError,
     };
   };
 }
